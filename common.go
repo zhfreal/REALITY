@@ -1148,7 +1148,7 @@ func compileWildcardRegexp(name string) (*regexp.Regexp, bool) {
 }
 
 func matchWildcardPattern(pattern, domain string) bool {
-	if domain == "" {
+	if domain == "" || strings.Contains(domain, "*") {
 		return false
 	}
 	if pattern == domain {
@@ -1210,7 +1210,7 @@ func (c *Config) MatchServerName(name string) bool {
 }
 
 func (c *Config) GetMatchedPattern(name string) string {
-	if c == nil || name == "" {
+	if c == nil || name == "" || strings.Contains(name, "*") {
 		return ""
 	}
 	c.mutex.RLock()

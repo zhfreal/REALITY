@@ -375,3 +375,69 @@ func TestFallbackDeadlinesClearedOnce(t *testing.T) {
 		tgt.assertNoZeroClearAfterReadDeadline(t, "target")
 	}
 }
+
+func TestWildcardMatchingRejectsLiteralWildcard(t *testing.T) {
+	cfg := &Config{
+		ServerNames: map[string]bool{
+			"*.example.com": true,
+			"*":             true,
+		},
+	}
+	cfg.CompileServerNamePatterns()
+
+	for _, badSNI := range []string{"*", "*.example.com", "a.*.example.com"} {
+		if cfg.MatchServerName(badSNI) {
+			t.Fatalf("MatchServerName(%q) = true, want false for SNI containing wildcard", badSNI)
+		}
+		if got := cfg.GetMatchedPattern(badSNI); got != "" {
+			t.Fatalf("GetMatchedPattern(%q) = %q, want empty", badSNI, got)
+		}
+	}
+	if !cfg.MatchServerName("sub.example.com") {
+		t.Fatal("expected valid subdomain to still match")
+	}
+}
+
+func TestServerSetsDeadlineBeforeProxyProtoWrite(t *testing.T) {
+	clientConn, serverSide := net.Pipe()
+	defer clientConn.Close()
+	defer serverSide.Close()
+
+	targetClient, targetServer := net.Pipe()
+	defer targetClient.Close()
+	defer targetServer.Close()
+
+	priv, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+
+	cfg := &Config{
+		Type:             "tcp",
+		Dest:             "127.0.0.1:443",
+		Xver:             1,
+		ServerNames:      map[string]bool{"example.com": true},
+		PrivateKey:       priv,
+		ShortIds:         map[[8]byte]bool{{1}: true},
+		HandshakeTimeout: 80 * time.Millisecond,
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			return targetClient, nil
+		},
+	}
+
+	// Do not read from targetServer so PROXY protocol WriteTo blocks until HandshakeTimeout fires.
+	done := make(chan error, 1)
+	go func() {
+		_, err := Server(context.Background(), serverSide, cfg)
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("expected PROXY protocol timeout error, got nil")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Server hung writing PROXY protocol header without deadline")
+	}
+}

@@ -227,14 +227,6 @@ func Server(ctx context.Context, conn net.Conn, config *Config) (*Conn, error) {
 		return nil, errors.New("REALITY: failed to dial dest: " + err.Error())
 	}
 
-	if config.Xver == 1 || config.Xver == 2 {
-		if _, err = proxyproto.HeaderProxyFromAddrs(config.Xver, conn.RemoteAddr(), conn.LocalAddr()).WriteTo(target); err != nil {
-			target.Close()
-			conn.Close()
-			return nil, errors.New("REALITY: failed to send PROXY protocol: " + err.Error())
-		}
-	}
-
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -262,6 +254,14 @@ func Server(ctx context.Context, conn net.Conn, config *Config) (*Conn, error) {
 		deadline := time.Now().Add(handshakeTimeout)
 		_ = conn.SetDeadline(deadline)
 		_ = target.SetDeadline(deadline)
+	}
+
+	if config.Xver == 1 || config.Xver == 2 {
+		if _, err = proxyproto.HeaderProxyFromAddrs(config.Xver, conn.RemoteAddr(), conn.LocalAddr()).WriteTo(target); err != nil {
+			target.Close()
+			conn.Close()
+			return nil, errors.New("REALITY: failed to send PROXY protocol: " + err.Error())
+		}
 	}
 
 	raw := conn
@@ -536,21 +536,26 @@ func Server(ctx context.Context, conn net.Conn, config *Config) (*Conn, error) {
 			}
 			attempts := 0
 			var pollTimer *time.Timer
+			postHandshakeErr := false
 		postHandshakeLoop:
 			for {
 				select {
 				case <-ctx.Done():
 					conn.Close()
+					postHandshakeErr = true
 					break postHandshakeLoop
 				default:
 				}
 				if maxUseless, ok := GlobalMaxCSSMsgCount.Load(key); ok {
-					hs.c.MaxUselessRecords = maxUseless.(int)
+					if maxUselessInt, ok := maxUseless.(int); ok {
+						hs.c.MaxUselessRecords = maxUselessInt
+					}
 				}
 				if val, ok := GlobalPostHandshakeRecordsLens.Load(key); ok {
 					if postHandshakeRecordsLens, ok := val.([]int); ok {
 						aeadCipher, ok := hs.c.out.cipher.(aead)
 						if !ok {
+							postHandshakeErr = true
 							break postHandshakeLoop
 						}
 						for _, length := range postHandshakeRecordsLens {
@@ -567,6 +572,7 @@ func Server(ctx context.Context, conn net.Conn, config *Config) (*Conn, error) {
 							postHandshakeRecord := aeadCipher.Seal(plainText[:RecordHeaderLen], hs.c.out.seq[:], plainText[RecordHeaderLen:], plainText[:RecordHeaderLen])
 							hs.c.out.incSeq()
 							if _, writeErr := hs.c.write(postHandshakeRecord); writeErr != nil {
+								postHandshakeErr = true
 								break
 							}
 							if config.Show {
@@ -606,12 +612,17 @@ func Server(ctx context.Context, conn net.Conn, config *Config) (*Conn, error) {
 				select {
 				case <-ctx.Done():
 					conn.Close()
+					postHandshakeErr = true
 					break postHandshakeLoop
 				case <-pollTimer.C:
 				}
 			}
 			if pollTimer != nil {
 				pollTimer.Stop()
+			}
+			if postHandshakeErr {
+				conn.Close()
+				break
 			}
 			hs.c.isHandshakeComplete.Store(true)
 			break
