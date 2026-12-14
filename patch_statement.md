@@ -11,7 +11,7 @@
 This document describes the complete architectural, functional, performance, and security changes between the current codebase (`./reality-mine`) and the original upstream baseline (`XTLS/REALITY @ 83f621788ca88b83179810b12baa7ae518aacb83`).
 
 The modifications against the original upstream codebase fall into two groups:
-1. **New Features**: Wildcard SNI pattern matching and pre-compilation, anti-DPI active probing with synthesized subdomain prefixes and destination/sibling domain selection, safe half-close (`CloseWrite`) propagation, exported zero-copy ECH configuration and extension decoders, user-tunable timeout/buffer configuration fields backed by named protocol constants, and migration to `github.com/metacubex/utls` (via `github.com/zhfreal/utls v1.9.0-patch17`).
+1. **New Features**: Wildcard SNI pattern matching and pre-compilation, anti-DPI active probing with synthesized subdomain prefixes and destination/sibling domain selection, safe half-close (`CloseWrite`) propagation, exported zero-copy ECH configuration and extension decoders, user-tunable timeout/buffer configuration fields backed by named protocol constants, and migration to `github.com/metacubex/utls` (via `github.com/zhfreal/utls v1.9.0-patch18`).
 2. **Bugfixes**: Listener shutdown panic and descriptor leak elimination, active probe deduplication and deadlock/timeout hardening, handshake buffer pooling and reclamation across completion/fallback/error paths, lazy self-signed certificate initialization, handshake/PROXY-protocol/fallback deadline enforcement, bounded post-handshake polling, wildcard SNI literal-`*` rejection, post-handshake abort handling, strict `InsecureSkipVerify` validation, and deep `Config.Clone()`.
 
 ---
